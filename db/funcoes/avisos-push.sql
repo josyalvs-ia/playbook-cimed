@@ -108,6 +108,9 @@ begin
   return new;
 end $$;
 
+-- Função de gatilho: ninguém chama pela internet.
+revoke all on function public.chamar_aviso() from public, anon, authenticated;
+
 drop trigger if exists agendamentos_aviso on public.agendamentos;
 create trigger agendamentos_aviso
   after insert or update of status on public.agendamentos
