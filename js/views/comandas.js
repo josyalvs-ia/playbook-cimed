@@ -691,6 +691,7 @@ export function abrirComanda(id, inicial) {
     for (const a of antigos) if (!idsAgora.has(a.id)) await db.remover('comanda_itens', a.id);
     // `confirmar_valor` é só um aviso de tela; não existe como coluna no banco.
     await db.salvarLote('comanda_itens', itens.map(({ confirmar_valor, ...i }) => ({ ...i, comanda_id: c.id })));
+    await devolverValorAoHorario(c.id, itens);
 
     if (fechando) {
       // O caixa acompanha a correção: se o valor ou a forma de pagamento
@@ -717,6 +718,29 @@ export function abrirComanda(id, inicial) {
 
     fecharModal_();
   }
+}
+
+/**
+ * O valor cobrado volta para o horário que virou esta comanda.
+ *
+ * "Eu mudo o valor, fecho a comanda com o valor diferente, só que ele fecha
+ * com o valor do sistema" — Laura. A comanda fechava certo (R$ 150), mas o
+ * horário na agenda continuava com o preço de tabela (R$ 500): era ele que o
+ * cartão do dia, o total do dia e a tela da cliente mostravam. Agora o que
+ * foi cobrado por serviço é o que o horário guarda. Serviço pago com pacote
+ * fica zero, porque foi isso que entrou.
+ */
+async function devolverValorAoHorario(comandaId, itens) {
+  const ligados = db.estado.agendamentos.filter((a) => a.comanda_id === comandaId);
+  if (!ligados.length) return;
+  const mudados = [];
+  for (const a of ligados) {
+    const dele = itens.filter((i) => i.servico_id && i.servico_id === a.servico_id);
+    if (!dele.length) continue;
+    const valor = dele.reduce((s, i) => s + (Number(i.valor) || 0) * (Number(i.qtd) || 1), 0);
+    if (Number(a.valor) !== valor) mudados.push({ ...a, valor });
+  }
+  if (mudados.length) await db.salvarLote('agendamentos', mudados);
 }
 
 /** Tira do caixa a entrada desta comanda, se houver. */

@@ -3912,6 +3912,36 @@ const fecharTudo = async (pg) => {
   checagens.push(['valor: a comanda abre com o valor combinado na cadeira',
     (await p2.inputValue('.veu [data-i="0"][data-campo=valor]')) === '450']);
   await fecharTudo(p2);
+
+  // "Eu mudo o valor, fecho a comanda com o valor diferente, só que ele fecha
+  // com o valor do sistema" — Laura. O cobrado na comanda volta para o horário.
+  await p2.evaluate(async (id) => {
+    const db = await import('./js/db.js');
+    const a = db.estado.agendamentos.find((x) => x.id === id);
+    await db.salvar('agendamentos', { ...a, status: 'concluido', comanda_id: 'com-troca' });
+    const { abrirComanda } = await import('./js/views/comandas.js');
+    abrirComanda(null, { id: 'com-troca', cliente_nome: a.cliente_nome, cliente_id: a.cliente_id,
+      profissional_id: a.profissional_id, data: a.inicio.slice(0, 10),
+      marcados: [{ servico_id: a.servico_id, valor: a.valor }] });
+  }, marcado.id);
+  await p2.waitForTimeout(600);
+  await p2.fill('.veu [data-i="0"][data-campo=valor]', '150');
+  await p2.dispatchEvent('.veu [data-i="0"][data-campo=valor]', 'change');
+  await p2.waitForTimeout(200);
+  await p2.selectOption('.veu #prof', 'p1');
+  await p2.click('.veu [data-pg="pix"]');
+  await p2.evaluate(() => [...document.querySelectorAll('.veu .modal-pe button')]
+    .find((b) => /Fechar comanda/.test(b.textContent)).click());
+  await p2.waitForTimeout(900);
+  const depois = await p2.evaluate(async (id) => {
+    const db = await import('./js/db.js');
+    const a = db.estado.agendamentos.find((x) => x.id === id);
+    const c = db.estado.comandas.find((x) => x.id === 'com-troca');
+    return { valor: a?.valor, status: c?.status, total: c?.total };
+  }, marcado.id);
+  checagens.push(['valor: fechar a comanda com outro valor devolve o valor ao horário',
+    Number(depois.valor) === 150 && depois.status === 'fechada', JSON.stringify(depois)]);
+  await fecharTudo(p2);
 }
 
 // ── 40. O fechamento pergunta sobre o pacote ──
