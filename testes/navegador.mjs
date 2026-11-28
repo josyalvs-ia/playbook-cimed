@@ -117,7 +117,21 @@ export function createClient(){
       resetPasswordForEmail: async () => ({ error: globalThis.__RESET_ERRO || null }),
       updateUser: async (d) => { globalThis.__SENHA_NOVA = d.password; return { error: null }; },
     },
+    functions: {
+      invoke: async (nome, o) => {
+        globalThis.__INVOCADO = { nome, body: o && o.body };
+        return { data: { enviados: 1, aparelhos: 1 }, error: null };
+      },
+    },
     rpc: async (nome, args) => {
+      if (nome === 'inscrever_aviso') {
+        globalThis.__INSCRICOES = [...(globalThis.__INSCRICOES || []), args];
+        return { data: null, error: null };
+      }
+      if (nome === 'cancelar_aviso') {
+        globalThis.__CANCELADAS = [...(globalThis.__CANCELADAS || []), args];
+        return { data: null, error: null };
+      }
       // As duas funções de horário livre partem do mesmo dia de mentira.
       const livresDoDia = (servicoId, data) => {
         // Como no banco de verdade: serviço fora do agendamento online não
@@ -777,13 +791,16 @@ await p2.waitForTimeout(700);
     }, estado);
     await p2.click('#btn-sino');
     await p2.waitForSelector('.modal-corpo');
+    // O bloco do aviso é preenchido depois de perguntar ao aparelho.
+    await p2.waitForFunction(() => (document.querySelector('#bloco-avisos')?.textContent || '').trim().length > 0,
+      null, { timeout: 4000 }).catch(() => {});
     const t = await p2.textContent('.modal-corpo');
     return t.replace(/\s+/g, ' ').trim();
   };
 
   const indeciso = await painelCom('default');
-  checagens.push(['sino: caixa vazia oferece ativar os avisos', indeciso.includes('Ativar avisos')]);
-  checagens.push(['sino: explica o que o aviso faz', indeciso.includes('aba de fundo')]);
+  checagens.push(['sino: caixa vazia oferece ativar os avisos', indeciso.includes('Ativar aviso no celular'), indeciso.slice(-200)]);
+  checagens.push(['sino: explica o que o aviso faz', indeciso.includes('mesmo com o app fechado')]);
   await p2.screenshot({ path: '/tmp/shot-sino-vazio.png' });
   await p2.keyboard.press('Escape');
   await p2.waitForTimeout(250);
@@ -795,7 +812,11 @@ await p2.waitForTimeout(700);
   await p2.waitForTimeout(250);
 
   const ligado = await painelCom('granted');
-  checagens.push(['sino: confirma quando já está ativo', ligado.includes('Avisos ativados')]);
+  // Permissão dada não basta: sem a inscrição no servidor, o aviso não chega
+  // com o app fechado. A tela continua oferecendo ligar (o "ligado" de
+  // verdade é conferido no teste 49).
+  checagens.push(['sino: com permissão mas sem inscrição, ainda oferece ligar',
+    ligado.includes('Ativar aviso no celular'), ligado.slice(-200)]);
   await p2.keyboard.press('Escape');
   await p2.waitForTimeout(250);
 }
@@ -4610,6 +4631,73 @@ const fecharTudo = async (pg) => {
     await p2.locator('.ldt-fechado.bloqueado').count() === 0
     && !(await p2.evaluate(async () => (await import('./js/db.js')).estado.bloqueios.some((x) => x.id === 'blq-ju')))]);
   await fecharTudo(p2);
+}
+
+// ── 49. Aviso no celular quando a cliente marca pelo site ──
+// "Ter alguma notificação de fato no nosso telefone... algo que a gente possa
+// ver sem entrar no app" — Laura. O navegador de teste não fala com o serviço
+// de push de verdade: a inscrição é de mentira, o caminho até o banco não.
+{
+  await p2.evaluate(() => {
+    let permissao = 'default';
+    let inscricao = null;
+    Object.defineProperty(Notification, 'permission', { configurable: true, get: () => permissao });
+    Notification.requestPermission = async () => { permissao = 'granted'; return 'granted'; };
+    const pm = {
+      getSubscription: async () => inscricao,
+      subscribe: async (o) => {
+        globalThis.__CHAVE_VAPID = o.applicationServerKey.length;
+        inscricao = {
+          endpoint: 'https://push.exemplo/laura',
+          toJSON: () => ({ endpoint: 'https://push.exemplo/laura', keys: { p256dh: 'BPk', auth: 'aut' } }),
+          unsubscribe: async () => { inscricao = null; return true; },
+        };
+        return inscricao;
+      },
+    };
+    Object.defineProperty(navigator.serviceWorker, 'ready', { configurable: true,
+      get: () => Promise.resolve({ pushManager: pm }) });
+    localStorage.removeItem('alento.push');
+  });
+  await p2.click('#btn-sino');
+  await p2.waitForSelector('#bloco-avisos #ligar-aviso');
+  checagens.push(['aviso: o sininho convida a ligar o aviso no celular',
+    /mesmo com o app fechado/.test(nb(await p2.textContent('#bloco-avisos')))]);
+  await p2.click('#bloco-avisos [data-quem="todas"]');
+  await p2.click('#bloco-avisos #ligar-aviso');
+  await p2.waitForSelector('#bloco-avisos #testar-aviso');
+  const inscrito = await p2.evaluate(() => ({ lista: globalThis.__INSCRICOES || [], chave: globalThis.__CHAVE_VAPID }));
+  const ultima = inscrito.lista[inscrito.lista.length - 1] || {};
+  checagens.push(['aviso: ativar grava a inscrição do aparelho no banco',
+    ultima.p_endpoint === 'https://push.exemplo/laura' && ultima.p_p256dh === 'BPk' && ultima.p_auth === 'aut',
+    JSON.stringify(ultima)]);
+  checagens.push(['aviso: a escolha "todo o studio" vai junto', ultima.p_todas === true]);
+  checagens.push(['aviso: a chave pública do servidor tem 65 bytes', inscrito.chave === 65, String(inscrito.chave)]);
+  checagens.push(['aviso: depois de ligado, mostra que está ligado e de quem',
+    /Aviso no celular ligado/.test(nb(await p2.textContent('#bloco-avisos')))
+    && /todo o studio/.test(nb(await p2.textContent('#bloco-avisos')))]);
+
+  await p2.click('#bloco-avisos #testar-aviso');
+  await p2.waitForTimeout(400);
+  const invocado = await p2.evaluate(() => globalThis.__INVOCADO);
+  checagens.push(['aviso: o teste pede um aviso de exemplo ao servidor',
+    invocado?.nome === 'avisar-agendamento' && invocado?.body?.teste === true, JSON.stringify(invocado)]);
+  checagens.push(['aviso: o teste diz que foi enviado', /Enviado/.test(await p2.textContent('#testar-aviso'))]);
+
+  await p2.click('#bloco-avisos #desligar-aviso');
+  await p2.waitForSelector('#bloco-avisos #ligar-aviso');
+  checagens.push(['aviso: desligar tira a inscrição do banco',
+    await p2.evaluate(() => (globalThis.__CANCELADAS || []).some((c) => c.p_endpoint === 'https://push.exemplo/laura'))]);
+  await fecharTudo(p2);
+
+  // Tocar no aviso abre a agenda no dia do horário.
+  const alvo = (() => { const d = new Date(); d.setDate(d.getDate() + 9);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  await p2.evaluate((d) => { location.hash = '#/painel'; setTimeout(() => { location.hash = '#/agenda?dia=' + d; }, 300); }, alvo);
+  await p2.waitForTimeout(1300);
+  checagens.push(['aviso: o link do aviso abre a agenda no dia certo',
+    (await p2.inputValue('#dia').catch(() => '')) === alvo && /#\/agenda$/.test(await p2.evaluate(() => location.hash)),
+    await p2.evaluate(() => location.hash)]);
 }
 
 await browser.close();

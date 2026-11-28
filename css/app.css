@@ -1138,3 +1138,12 @@ table input[type=number] { text-align: right; font-variant-numeric: tabular-nums
 }
 .bloqueio-coluna strong { color: #E0A28F; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
 .bloqueio-coluna span { color: var(--texto-2); font-size: 12.5px; }
+
+/* A busca de clientes precisa de espaço para mostrar o que se digita. "O
+   espaço é pequeno e não dá pra ver o que está escrevendo" — Laura. No
+   celular, ao lado da ordem e do "Nova", sobravam 64 px: só cabia "Ma". A
+   base de 240 px empurra a busca para uma linha só dela quando a tela é
+   estreita, e ela cresce até a largura toda. */
+.campo-busca { position: relative; flex: 1 1 240px; min-width: 240px; max-width: 460px; }
+.campo-busca input { width: 100%; font-size: 16px; }
+@media (max-width: 600px) { .campo-busca { flex-basis: 100%; max-width: none; } }

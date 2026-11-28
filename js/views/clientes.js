@@ -45,8 +45,9 @@ export function render(raiz) {
 
     <div class="cartao">
       <div class="cartao-cabeca">
-        <div class="crescer" style="position:relative;max-width:320px">
-          <input type="search" id="busca" placeholder="Buscar por nome ou telefone" value="${esc(busca)}">
+        <div class="campo-busca">
+          <input type="search" id="busca" placeholder="Buscar por nome ou telefone" value="${esc(busca)}"
+                 autocomplete="off" enterkeyhint="search">
         </div>
         <select id="ordem" style="width:auto">
           <option value="nome" ${ordem === 'nome' ? 'selected' : ''}>Ordem alfabética</option>

@@ -121,6 +121,11 @@ export function avisarNaTela(novidade) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     if (document.visibilityState === 'visible') return;
     const n = typeof novidade === 'string' ? { texto: novidade } : (novidade || {});
+    // Com o aviso no celular ligado, marcar e desmarcar já chegam pelo
+    // servidor; avisar de novo aqui daria o mesmo aviso duas vezes.
+    let comPush = false;
+    try { comPush = !!localStorage.getItem('alento.push'); } catch {}
+    if (comPush && (n.tipo === 'marcou' || n.tipo === 'desmarcou' || n.tipo === 'remarcou')) return;
     new Notification(TITULO[n.tipo] || 'Alento — mudou a agenda',
       { body: n.texto, icon: 'assets/icone-192.png', tag: n.id });
   } catch {}

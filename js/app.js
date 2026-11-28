@@ -5,6 +5,7 @@
 import { VERSAO } from './versao.js';
 import * as db from './db.js';
 import * as nov from './novidades.js';
+import * as push from './avisos.js';
 import { ico, estrela, esc, avisar, abrirModal, fecharModal, confirmar, ceuEstrelado,
          retrato, destaque, icoDestaque } from './ui.js';
 
@@ -258,7 +259,6 @@ function abrirMais() {
 
 function abrirNovidades() {
   const lista = nov.novidades();
-  const perm = nov.permissao();
 
   abrirModal({
     titulo: 'Novidades',
@@ -279,25 +279,10 @@ function abrirNovidades() {
           <p>Nada novo por aqui.</p>
           <p class="pequeno t3">Quando uma cliente marcar, remarcar ou desmarcar
             pelo site, aparece nesta lista.</p></div>`)
-      // O convite para ativar os avisos aparece SEMPRE que ainda não foram
-      // ativados. Deixá-lo só junto das novidades criava um nó: só dava para
-      // ativar depois de já ter perdido a primeira.
-      + (perm === 'granted' ? `
-        <div class="aviso ok mt">${ico('check')}<div>
-          Avisos ativados neste aparelho. Com o app aberto em outra aba, você recebe
-          o aviso na tela quando uma cliente marcar, remarcar ou desmarcar.</div></div>`
-        : perm === 'denied' ? `
-        <div class="aviso alerta mt">${ico('sino')}<div>
-          Os avisos estão <strong>bloqueados</strong> para este site no navegador.
-          Para liberar: clique no cadeado ao lado do endereço &rarr;
-          <strong>Notificações</strong> &rarr; Permitir.</div></div>`
-        : perm === 'indisponivel' ? ''
-        : `<div class="aviso mt">${ico('sino')}<div>
-            <strong>Quer ser avisada na hora?</strong> Com o app aberto numa aba de
-            fundo, o computador te avisa quando uma cliente marcar, remarcar ou
-            desmarcar.
-            <button class="btn btn-primario btn-sm mt" id="pedir-aviso">Ativar avisos</button>
-          </div></div>`),
+      // O aviso no celular aparece SEMPRE no fim desta janela: é aqui que a
+      // equipe olha quando quer saber de cliente nova, e deixá-lo só junto das
+      // novidades criava um nó — só dava para ativar depois de perder a primeira.
+      + '<div id="bloco-avisos" class="mt"></div>',
     acoes: lista.length ? [
       { texto: 'Limpar', classe: 'btn-fantasma', onClick: (f) => { nov.limpar(); f(); atualizarSino(); } },
       { texto: 'Marcar como lidas', classe: 'btn-primario', onClick: (f) => {
@@ -317,21 +302,101 @@ function abrirNovidades() {
         }, 120);
         atualizarSino();
       });
-      veu.querySelector('#pedir-aviso')?.addEventListener('click', async (e) => {
-        e.target.disabled = true;
-        const r = await nov.pedirPermissao();
-        if (r === 'granted') {
-          e.target.textContent = 'Pronto! Avisos ativados';
-          new Notification('Alento', {
-            body: 'É assim que você vai ser avisada de um novo horário. ✨',
-            icon: 'assets/icone-192.png',
-          });
-        } else {
-          e.target.textContent = 'O navegador bloqueou os avisos';
-        }
-      });
+      pintarAvisos(veu.querySelector('#bloco-avisos'));
     },
   });
+}
+
+/**
+ * O bloco "aviso no celular" da janela de novidades. Cada aparelho decide por
+ * si: o celular da Laura pode avisar só dos horários dela, o da Josy do
+ * studio inteiro.
+ */
+async function pintarAvisos(el) {
+  if (!el) return;
+  const estado = await push.situacao();
+  const minha = push.marcado();
+  const padraoTodas = minha ? minha.todas : db.eu?.atende === false;
+
+  if (estado === 'precisa-instalar') {
+    el.innerHTML = `<div class="aviso">${ico('sino')}<div>
+      <strong>Quer o aviso no celular quando uma cliente marcar pelo site?</strong>
+      No iPhone ele só funciona pelo app instalado. No Safari, toque em
+      <strong>Compartilhar</strong> &rarr; <strong>Adicionar à Tela de Início</strong>,
+      abra o Alento pelo ícone novo e volte aqui no sininho.</div></div>`;
+    return;
+  }
+  if (estado === 'indisponivel') {
+    el.innerHTML = `<p class="pequeno t3">Este navegador não recebe aviso fora do app.
+      No celular, abra o Alento pelo ícone da tela inicial.</p>`;
+    return;
+  }
+  if (estado === 'bloqueado') {
+    el.innerHTML = `<div class="aviso alerta">${ico('sino')}<div>
+      Os avisos estão <strong>bloqueados</strong> neste aparelho.
+      ${push.ehIphone()
+        ? 'No iPhone: <strong>Ajustes</strong> &rarr; <strong>Notificações</strong> &rarr; <strong>Alento</strong> &rarr; Permitir.'
+        : 'No navegador: toque no cadeado ao lado do endereço &rarr; <strong>Notificações</strong> &rarr; Permitir.'}
+      Depois, volte aqui no sininho.</div></div>`;
+    return;
+  }
+  if (estado === 'ativo') {
+    el.innerHTML = `<div class="aviso ok">${ico('check')}<div>
+      <strong>Aviso no celular ligado.</strong> Este aparelho avisa quando uma cliente marcar
+      ou desmarcar pelo site, ${minha?.todas ? 'de <strong>todo o studio</strong>' : 'nos <strong>seus</strong> horários'},
+      mesmo com o app fechado.
+      <div class="flex mt" style="gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="testar-aviso">Enviar um aviso de teste</button>
+        <button class="btn btn-sm btn-fantasma" id="trocar-aviso">${minha?.todas ? 'Só os meus' : 'Todo o studio'}</button>
+        <button class="btn btn-sm btn-fantasma" id="desligar-aviso">Desligar</button>
+      </div></div></div>`;
+    el.querySelector('#testar-aviso').onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Enviando…';
+      try {
+        const r = await push.testar();
+        e.target.textContent = r.enviados ? 'Enviado! Olhe a tela do celular' : 'Não chegou. Desligue e ligue de novo';
+      } catch {
+        e.target.textContent = 'Sem conexão agora. Tente de novo';
+      }
+      setTimeout(() => { e.target.disabled = false; e.target.textContent = 'Enviar um aviso de teste'; }, 6000);
+    };
+    el.querySelector('#trocar-aviso').onclick = async () => {
+      try { await push.ativar(!minha?.todas); avisar('Aviso atualizado'); } catch { avisar('Não foi possível mudar agora', 'erro'); }
+      pintarAvisos(el);
+    };
+    el.querySelector('#desligar-aviso').onclick = async () => {
+      await push.desativar(); avisar('Aviso no celular desligado'); pintarAvisos(el);
+    };
+    return;
+  }
+
+  // inativo: o convite
+  el.innerHTML = `<div class="aviso">${ico('sino')}<div>
+    <strong>Receber aviso no celular?</strong> Quando uma cliente marcar ou desmarcar
+    pelo site, o celular avisa na hora, mesmo com o app fechado.
+    <div class="pilulas mt" role="group" aria-label="De quem avisar">
+      <button type="button" class="pilula ${padraoTodas ? '' : 'ativa'}" data-quem="meus">Só os meus horários</button>
+      <button type="button" class="pilula ${padraoTodas ? 'ativa' : ''}" data-quem="todas">Todo o studio</button>
+    </div>
+    <button class="btn btn-primario btn-sm mt" id="ligar-aviso">Ativar aviso no celular</button>
+    </div></div>`;
+  let todas = padraoTodas;
+  el.querySelectorAll('[data-quem]').forEach((b) => b.onclick = () => {
+    todas = b.dataset.quem === 'todas';
+    el.querySelectorAll('[data-quem]').forEach((x) => x.classList.toggle('ativa', x === b));
+  });
+  el.querySelector('#ligar-aviso').onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = 'Ativando…';
+    try {
+      await push.ativar(todas);
+      avisar('Pronto! Aviso no celular ligado');
+      pintarAvisos(el);
+    } catch (erro) {
+      if (erro?.message === 'bloqueado' || erro?.message === 'sem-permissao') { pintarAvisos(el); return; }
+      e.target.disabled = false; e.target.textContent = 'Ativar aviso no celular';
+      avisar('Não foi possível ativar agora. Confira a internet e tente de novo.', 'erro');
+    }
+  };
 }
 
 function quandoTexto(iso) {

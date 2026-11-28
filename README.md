@@ -343,6 +343,23 @@ pelo menos não é enganada. Desligada, o saldo só muda por
 
 ---
 
+## Aviso no celular quando a cliente marca pelo site
+
+Cada pessoa ativa no próprio celular, pelo sininho do app: **Ativar aviso no
+celular**, escolhendo *só os meus horários* ou *todo o studio*. Quando uma
+cliente marca ou desmarca pelo site, o aviso chega na tela bloqueada, mesmo
+com o app fechado. Tocar nele abre a agenda no dia do horário.
+
+- **iPhone:** só funciona com o app instalado na Tela de Início (Safari →
+  Compartilhar → Adicionar à Tela de Início), iOS 16.4 ou mais novo. Regra da Apple.
+- **Como funciona:** o gatilho `agendamentos_aviso` chama a função do Supabase
+  `avisar-agendamento` (código em `db/funcoes/avisar-agendamento/`), que manda
+  o aviso por Web Push. A chave privada fica no cofre do banco (Vault), com o
+  nome `vapid_privada`; a pública está em `js/avisos.js`.
+- **Sem custo e sem conta extra:** usa o serviço de notificação do próprio
+  celular (Apple ou Google). WhatsApp e e-mail exigiriam serviço pago ou conta
+  de terceiros.
+
 ## Agendamento
 
 A cliente escolhe o serviço, o dia e a hora. O sistema mostra **só o que está

@@ -282,6 +282,12 @@ function somarDias(data, n) {
 }
 
 export function render(raiz) {
+  // O aviso do celular abre a agenda no dia do horário: #/agenda?dia=2026-11-29.
+  const pedido = (location.hash.split('?')[1] || '').match(/(?:^|&)dia=(\d{4}-\d{2}-\d{2})/);
+  if (pedido) {
+    dia = pedido[1]; visao = 'dia';
+    history.replaceState(null, '', location.pathname + location.search + '#/agenda');
+  }
   const profs = atendentes();
   const eu = quemVejo();
   const visiveis = eu ? profs.filter((p) => p.id === eu) : profs;
