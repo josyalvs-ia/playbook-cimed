@@ -7,4 +7,4 @@
 // novo o navegador vai buscar.
 //
 // Trocado por testes/publicar.mjs a cada publicação.
-export const VERSAO = '2026-11-28.2';
+export const VERSAO = '2026-12-04.1';

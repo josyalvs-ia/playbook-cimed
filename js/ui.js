@@ -313,6 +313,17 @@ export function diasEntre(a, b) {
   return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 }
 
+/**
+ * Dia intercalado: "domingo sim, domingo não". `desde` é uma data em que ela
+ * trabalha; dali para a frente (e para trás) alterna de duas em duas semanas.
+ * Sem `desde`, o dia vale toda semana. A mesma conta está no banco, em
+ * horarios_livres, para o site não oferecer horário na semana de folga.
+ */
+export function trabalhaNaSemana(desde, data) {
+  if (!desde) return true;
+  return Math.abs(diasEntre(desde, data)) % 14 < 7;
+}
+
 /** Escapa texto vindo do banco antes de injetar no HTML. */
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) =>

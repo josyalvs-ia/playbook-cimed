@@ -1,6 +1,7 @@
 // AJUSTES — dados do studio, link do Trinks, equipe, backup e carga inicial.
 import * as db from '../db.js';
-import { ico, estrela, esc, fmt, avisar, abrirModal, confirmar, lerForm, retrato } from '../ui.js';
+import { ico, estrela, esc, fmt, avisar, abrirModal, confirmar, lerForm, retrato,
+         hoje, dataLocal, trabalhaNaSemana } from '../ui.js';
 import { abrirEquipe } from './comissoes.js';
 import { abrirBloqueio } from './agenda.js';
 import { RECADO_PADRAO } from '../agendar.js';
@@ -223,6 +224,7 @@ export function render(raiz) {
   raiz.querySelector('#equipe').onclick = () => abrirEquipe();
   raiz.querySelector('#folga').onclick = () => abrirBloqueio();
   pintarHorarios(raiz);
+  ligarIntercalar(raiz);
   raiz.querySelectorAll('[data-sem-almoco]').forEach((b) => {
     b.onclick = () => {
       raiz.querySelectorAll(`#horarios-lista tr[data-prof="${b.dataset.semAlmoco}"]`)
@@ -373,9 +375,11 @@ function pintarHorarios(raiz) {
       ${DIAS.map(([d, nome]) => {
         const h = db.estado.horarios.find((x) => x.profissional_id === p.id && String(x.dia_semana) === d);
         const on = h && h.ativo !== false;
-        return `<tr data-prof="${p.id}" data-dia="${d}">
+        // "Domingo sim, domingo não": um botão discreto embaixo do nome do
+        // dia. Tocando, abre a escolha. A linha não ganha coluna nem campo.
+        return `<tr data-prof="${p.id}" data-dia="${d}" data-intercala="${esc(h?.intercala_desde || '')}">
           <td><input type="checkbox" data-campo="ativo" ${on ? 'checked' : ''}></td>
-          <td>${nome}</td>
+          <td>${nome}${botaoIntercalar(h?.intercala_desde)}</td>
           <td><input type="time" data-campo="abre"  value="${h?.abre?.slice(0, 5) || '09:00'}" step="900"></td>
           <td><input type="time" data-campo="fecha" value="${h?.fecha?.slice(0, 5) || '19:00'}" step="900"></td>
           <td><input type="time" data-campo="pausa_inicio" value="${h?.pausa_inicio?.slice(0, 5) || ''}" step="900"></td>
@@ -384,6 +388,85 @@ function pintarHorarios(raiz) {
       }).join('')}
       </tbody></table></div>
     </div>`).join('');
+}
+
+const botaoIntercalar = (desde) => desde
+  ? '<button type="button" class="intercalar ativo" data-intercalar>semana sim, semana não</button>'
+  : '<button type="button" class="intercalar" data-intercalar>intercalar</button>';
+
+const curtaDia = (data) => {
+  const d = new Date(data + 'T12:00:00');
+  return `${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** As próximas datas deste dia da semana, a partir de hoje (hoje entra). */
+function proximasDoDia(dia, quantas) {
+  const d = new Date(hoje() + 'T12:00:00');
+  while (d.getDay() !== dia) d.setDate(d.getDate() + 1);
+  return Array.from({ length: quantas }, (_, i) => {
+    const x = new Date(d); x.setDate(d.getDate() + 7 * i); return dataLocal(x);
+  });
+}
+
+/**
+ * "Domingo sim, domingo não." Ela escolhe em qual dos dois próximos domingos
+ * trabalha e vê as próximas semanas antes de confirmar. Ao confirmar, já
+ * salva — não fica um passo a mais para esquecer.
+ */
+function abrirIntercalar(tr, raiz) {
+  const dia = Number(tr.dataset.dia);
+  const nomeDia = DIAS.find(([d]) => Number(d) === dia)[1];
+  const atual = tr.dataset.intercala || '';
+  const [a, b] = proximasDoDia(dia, 2);
+  let escolha = atual ? (trabalhaNaSemana(atual, a) ? a : b) : a;
+  const previa = () => proximasDoDia(dia, 6)
+    .map((d) => `<span class="${trabalhaNaSemana(escolha, d) ? 'trabalha' : 'folga'}">${curtaDia(d)}
+      <b>${trabalhaNaSemana(escolha, d) ? 'trabalha' : 'folga'}</b></span>`).join('');
+
+  abrirModal({
+    titulo: `${nomeDia} intercalado`,
+    corpo: `
+      <p class="t2 mb">Um ${nomeDia.toLowerCase()} sim, um não. Em qual destes ela trabalha?</p>
+      <div class="pilulas mb" role="group">
+        ${[a, b].map((d) => `<button type="button" class="pilula ${d === escolha ? 'ativa' : ''}" data-comeca="${d}">${curtaDia(d)}</button>`).join('')}
+      </div>
+      <div class="previa-intercalar" id="previa-intercalar">${previa()}</div>`,
+    acoes: [
+      ...(atual ? [{ texto: 'Toda semana', classe: 'btn-fantasma', onClick: async (f) => {
+        tr.dataset.intercala = '';
+        tr.querySelector('[data-intercalar]').outerHTML = botaoIntercalar('');
+        ligarIntercalar(raiz);
+        f();
+        await salvarHorarios(raiz);
+      } }] : []),
+      { texto: 'Pronto', classe: 'btn-primario', onClick: async (f) => {
+        const marcado = tr.querySelector('[data-campo=ativo]').checked;
+        const mostrar = (desde, ligado) => {
+          tr.dataset.intercala = desde;
+          tr.querySelector('[data-campo=ativo]').checked = ligado;
+          tr.querySelector('[data-intercalar]').outerHTML = botaoIntercalar(desde);
+          ligarIntercalar(raiz);
+        };
+        mostrar(escolha, true);
+        f();
+        // Voltou atrás no aviso de cliente marcada: a linha volta a ser o que era.
+        if (!(await salvarHorarios(raiz))) mostrar(atual, marcado);
+      } },
+    ],
+    aoAbrir: (veu) => {
+      veu.querySelectorAll('[data-comeca]').forEach((p) => p.onclick = () => {
+        escolha = p.dataset.comeca;
+        veu.querySelectorAll('[data-comeca]').forEach((x) => x.classList.toggle('ativa', x === p));
+        veu.querySelector('#previa-intercalar').innerHTML = previa();
+      });
+    },
+  });
+}
+
+function ligarIntercalar(raiz) {
+  raiz.querySelectorAll('#horarios-lista [data-intercalar]').forEach((b) => {
+    b.onclick = () => abrirIntercalar(b.closest('tr'), raiz);
+  });
 }
 
 /** Um assunto: o título e os avisos, um por linha. */
@@ -424,6 +507,7 @@ async function salvarHorarios(raiz) {
   const linhas = [...raiz.querySelectorAll('#horarios-lista tr[data-prof]')];
   const guardar = [];
   const apagar = [];
+  const caem = [];
 
   for (const tr of linhas) {
     const prof = tr.dataset.prof;
@@ -444,16 +528,40 @@ async function salvarHorarios(raiz) {
     if (fecha <= abre) {
       return avisar(`${DIAS.find(([d]) => Number(d) === dia)[1]}: o fechamento precisa ser depois da abertura`, 'erro');
     }
+    const intercala = tr.dataset.intercala || null;
     guardar.push({
       id: existente?.id, profissional_id: prof, dia_semana: dia,
       abre, fecha,
       pausa_inicio: v('pausa_inicio').value || null,
       pausa_fim: v('pausa_fim').value || null,
+      intercala_desde: intercala,
       ativo: true,
     });
+    // Virou intercalado agora (ou mudou a semana): cliente já marcada num dia
+    // que passou a ser folga precisa ser vista, não sumir em silêncio.
+    if (intercala && intercala !== (existente?.intercala_desde || null)) {
+      const agora = new Date().toISOString();
+      for (const ag of db.estado.agendamentos) {
+        if (ag.profissional_id !== prof || ag.status !== 'confirmado' || ag.inicio < agora) continue;
+        const data = dataLocal(new Date(ag.inicio));
+        if (new Date(data + 'T12:00:00').getDay() !== dia) continue;
+        if (!trabalhaNaSemana(intercala, data)) caem.push(ag);
+      }
+    }
+  }
+
+  if (caem.length) {
+    caem.sort((x, y) => x.inicio.localeCompare(y.inicio));
+    const lista = caem.slice(0, 6).map((ag) =>
+      `${curtaDia(dataLocal(new Date(ag.inicio)))} às ${new Date(ag.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${ag.cliente_nome}`).join('\n');
+    const ok = await confirmar('Já tem cliente nesse dia de folga',
+      `${caem.length === 1 ? 'Este horário cai' : 'Estes horários caem'} numa semana de folga:\n\n${lista}${caem.length > 6 ? `\n… e mais ${caem.length - 6}` : ''}\n\nEles continuam na agenda. Depois é só remarcar ou manter.`,
+      'Salvar assim', false, 'Voltar');
+    if (!ok) return false;
   }
 
   for (const id of apagar) await db.remover('horarios', id);
   if (guardar.length) await db.salvarLote('horarios', guardar);
   avisar('Horários salvos');
+  return true;
 }

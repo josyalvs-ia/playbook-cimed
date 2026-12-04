@@ -708,6 +708,8 @@ const EXIGENCIAS = [
     serve_para: 'a Laura corrigir quantas sessões ainda faltam num pacote' },
   { o_que: 'Decisão do pacote no horário', tipo: 'coluna', tabela: 'agendamentos', coluna: 'usar_pacote',
     serve_para: 'escolher no cartão do horário se o atendimento sai do pacote ou é cobrado' },
+  { o_que: 'Dia intercalado', tipo: 'coluna', tabela: 'horarios', coluna: 'intercala_desde',
+    serve_para: 'trabalhar num dia da semana sim, no outro não — domingo sim, domingo não' },
   { o_que: 'Ficha da cliente', tipo: 'tabela', nome: 'fichas_cliente',
     serve_para: 'anamnese, tricoscopia, fórmula de coloração e esmalte usado' },
   { o_que: 'Horários da cliente pelo telefone', tipo: 'funcao', nome: 'meus_agendamentos',

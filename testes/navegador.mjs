@@ -4700,6 +4700,105 @@ const fecharTudo = async (pg) => {
     await p2.evaluate(() => location.hash)]);
 }
 
+// ── 50. Dia intercalado: domingo sim, domingo não ──
+// "Ela não tem opção de intercalar os domingos. Domingo sim, domingo não...
+// qualquer dia" — Josy. "Só não deixe a tela dela mais difícil": um botão
+// discreto embaixo do nome do dia, que abre as opções.
+{
+  const tocarRodape = (pg, texto) => pg.evaluate((t) => {
+    const veus = document.querySelectorAll('.veu');
+    const veu = veus[veus.length - 1];
+    [...veu.querySelectorAll('.modal-pe button')].find((b) => b.textContent.trim() === t).click();
+  }, texto);
+  const domingos = await p2.evaluate(async () => {
+    const { hoje, dataLocal } = await import('./js/ui.js');
+    const d = new Date(hoje() + 'T12:00:00');
+    while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
+    const b = new Date(d); b.setDate(d.getDate() + 7);
+    return [dataLocal(d), dataLocal(b)];
+  });
+  const [domA, domB] = domingos;
+  // Uma cliente já marcada no domingo que vai virar folga.
+  await p2.evaluate(async (dia) => {
+    const db = await import('./js/db.js');
+    await db.salvar('agendamentos', { id: 'ag-dom-folga', profissional_id: 'p2', cliente_nome: 'Cliente do Domingo',
+      servico_id: 'manicure', servico_nome: 'Manicure', status: 'confirmado', origem: 'studio',
+      inicio: new Date(dia + 'T10:00:00').toISOString(), fim: new Date(dia + 'T11:00:00').toISOString(),
+      duracao_min: 60, valor: 45 });
+    location.hash = '#/ajustes';
+  }, domB);
+  await p2.waitForTimeout(900);
+
+  const linha = '#horarios-lista tr[data-prof="p2"][data-dia="0"]';
+  checagens.push(['intercalar: a linha do dia só ganha um botão discreto',
+    (await p2.textContent(`${linha} [data-intercalar]`)).trim() === 'intercalar'
+    && await p2.evaluate((l) => document.querySelector(l).closest('table').querySelectorAll('thead th').length, linha) === 6]);
+
+  await p2.click(`${linha} [data-intercalar]`);
+  await p2.waitForSelector('.veu #previa-intercalar');
+  const janela = nb(await p2.textContent('.veu'));
+  checagens.push(['intercalar: tocar abre as opções do dia', /Domingo intercalado/.test(janela)
+    && await p2.locator('.veu [data-comeca]').count() === 2, janela.slice(0, 120)]);
+  const previa = await p2.evaluate(() => [...document.querySelectorAll('#previa-intercalar span')]
+    .map((x) => x.className));
+  checagens.push(['intercalar: a prévia alterna trabalha e folga',
+    previa.join(',') === 'trabalha,folga,trabalha,folga,trabalha,folga', previa.join(',')]);
+
+  await tocarRodape(p2, 'Pronto');
+  await p2.waitForTimeout(500);
+  const aviso = nb(await p2.textContent('.veu').catch(() => ''));
+  checagens.push(['intercalar: avisa da cliente já marcada no domingo de folga',
+    /Já tem cliente nesse dia de folga/.test(aviso) && /Cliente do Domingo/.test(aviso), aviso.slice(0, 160)]);
+  await tocarRodape(p2, 'Voltar');
+  await p2.waitForTimeout(500);
+  checagens.push(['intercalar: voltar desfaz, nada é salvo',
+    await p2.evaluate((l) => document.querySelector(l).dataset.intercala === ''
+      && !globalThis.__DB.horarios.find((h) => h.profissional_id === 'p2' && Number(h.dia_semana) === 0)?.intercala_desde, linha)
+    && (await p2.textContent(`${linha} [data-intercalar]`)).trim() === 'intercalar']);
+
+  await p2.click(`${linha} [data-intercalar]`);
+  await p2.waitForSelector('.veu #previa-intercalar');
+  await tocarRodape(p2, 'Pronto');
+  await p2.waitForTimeout(500);
+  await tocarRodape(p2, 'Salvar assim');
+  await p2.waitForTimeout(900);
+  const salvo = await p2.evaluate(() =>
+    globalThis.__DB.horarios.find((h) => h.profissional_id === 'p2' && Number(h.dia_semana) === 0)?.intercala_desde);
+  checagens.push(['intercalar: salva a data em que ela trabalha', salvo === domA, String(salvo)]);
+  checagens.push(['intercalar: o botão mostra que o dia está intercalado',
+    (await p2.textContent(`${linha} [data-intercalar]`)).trim() === 'semana sim, semana não']);
+
+  // A agenda: no domingo de folga a coluna dela diz folga; no outro, não.
+  const colunaDela = async (dia) => {
+    await p2.evaluate((d) => { location.hash = '#/painel'; setTimeout(() => { location.hash = '#/agenda?dia=' + d; }, 250); }, dia);
+    await p2.waitForTimeout(1300);
+    await p2.evaluate(() => document.querySelector('[data-ver="todas"]')?.click());
+    await p2.waitForTimeout(500);
+    return p2.evaluate(() => {
+      const ldt = document.querySelector('.ldt[data-prof="p2"]');
+      const cartao = ldt ? ldt.closest('.cartao') : [...document.querySelectorAll('.cartao')]
+        .find((c) => c.querySelector('[data-formato="p2"]'));
+      return cartao ? cartao.textContent.replace(/\s+/g, ' ') : '';
+    });
+  };
+  const noB = await colunaDela(domB);
+  checagens.push(['intercalar: no domingo de folga, a agenda dela mostra folga', /folga/i.test(noB), noB.slice(0, 160)]);
+  checagens.push(['intercalar: a cliente já marcada continua na agenda', /Cliente do Domingo/.test(noB)]);
+  const noA = await colunaDela(domA);
+  checagens.push(['intercalar: no domingo de trabalho, nada de folga', !/folga/i.test(noA), noA.slice(0, 160)]);
+
+  // Voltar para toda semana.
+  await p2.evaluate(() => { location.hash = '#/ajustes'; });
+  await p2.waitForTimeout(900);
+  await p2.click(`${linha} [data-intercalar]`);
+  await p2.waitForSelector('.veu #previa-intercalar');
+  await tocarRodape(p2, 'Toda semana');
+  await p2.waitForTimeout(900);
+  checagens.push(['intercalar: "Toda semana" desfaz o intercalado',
+    !(await p2.evaluate(() => globalThis.__DB.horarios.find((h) => h.profissional_id === 'p2' && Number(h.dia_semana) === 0)?.intercala_desde))]);
+  await p2.evaluate(async () => { const db = await import('./js/db.js'); await db.remover('agendamentos', 'ag-dom-folga'); });
+}
+
 await browser.close();
 
 let falhas = 0;

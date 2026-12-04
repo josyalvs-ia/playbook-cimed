@@ -329,6 +329,8 @@ create table if not exists horarios (
   unique (profissional_id, dia_semana),
   check (fecha > abre)
 );
+-- Dia intercalado (domingo sim, domingo não): uma data em que ela trabalha.
+alter table horarios add column if not exists intercala_desde date;
 
 -- Folga, férias, curso, médico: qualquer buraco na agenda.
 create table if not exists bloqueios (
@@ -470,6 +472,8 @@ begin
     from gente g
     join horarios h on h.profissional_id = g.id and h.ativo
                    and h.dia_semana = extract(dow from p_data)::int
+                   -- Dia intercalado: só nas semanas em que ela trabalha.
+                   and (h.intercala_desde is null or mod(abs(p_data - h.intercala_desde), 14) < 7)
     cross join lateral generate_series(
       (p_data + h.abre)::timestamp,
       (p_data + h.fecha)::timestamp - make_interval(mins => v_dur),

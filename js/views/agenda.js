@@ -6,7 +6,7 @@
 
 import * as db from '../db.js';
 import { ico, estrela, esc, fmt, hoje, avisar, abrirModal, fecharModal, confirmar, lerForm, vazio,
-         chave, uid, linkMapa, retrato, primeiroNome } from '../ui.js';
+         chave, uid, linkMapa, retrato, primeiroNome, trabalhaNaSemana } from '../ui.js';
 import { abrirComanda, fazEsseServico } from './comandas.js';
 import { mesmoTelefone, abrirAjustePacote } from './clientes.js';
 import { nomeFormaPagamento } from '../pricing.js';
@@ -169,8 +169,19 @@ function choqueCom(profissional_id, inicio, dur, ignorar) {
 /** O expediente de uma profissional num dia, se houver. */
 function expedienteDe(profissional_id, data) {
   const dow = new Date(data + 'T12:00:00').getDay();
-  return db.estado.horarios.find((h) =>
-    h.profissional_id === profissional_id && Number(h.dia_semana) === dow && h.ativo !== false);
+  const h = db.estado.horarios.find((x) =>
+    x.profissional_id === profissional_id && Number(x.dia_semana) === dow && x.ativo !== false);
+  // Dia intercalado: na semana de folga é como se o dia não existisse.
+  return h && trabalhaNaSemana(h.intercala_desde, data) ? h : undefined;
+}
+
+/**
+ * Folga: ela tem horário cadastrado, mas não neste dia. Quem não tem horário
+ * nenhum cadastrado não está "de folga" — só não configurou ainda.
+ */
+function deFolga(profissional_id, data) {
+  return !expedienteDe(profissional_id, data)
+    && db.estado.horarios.some((x) => x.profissional_id === profissional_id);
 }
 
 /** A agenda está fechada nesse pedaço de tempo? Folga, férias, curso. */
@@ -579,7 +590,8 @@ function coluna(prof, itens) {
           aria-label="${linha ? 'Ver como lista' : 'Ver como linha do tempo'}">${ico(linha ? 'lista' : 'relogio')}</button>
       </div>
       ${linha ? linhaDoTempo(prof, itens, dia)
-        : bloqueiosNaColuna(prof, dia)
+        : (deFolga(prof.id, dia) ? '<p class="folga-coluna">Folga neste dia</p>' : '')
+          + bloqueiosNaColuna(prof, dia)
           + (itens.length ? itens.map(cartaoHorario).join('')
           : '<p class="t3 pequeno centro" style="padding:20px 0">Dia livre.</p>')}
     </div>`;
@@ -773,6 +785,10 @@ function linhaDoTempo(prof, itens, data) {
   // Pausa do expediente e bloqueios do dia: agenda fechada, não buraco.
   const fechados = [];
   if (exp?.pausa_inicio && exp?.pausa_fim) fechados.push({ i: aMin(exp.pausa_inicio), f: aMin(exp.pausa_fim), nome: 'pausa', tipo: 'pausa' });
+  // Dia de folga (inclusive o domingo da semana em que ela não trabalha): o
+  // dia todo cinza, escrito folga. Tocar ainda abre o marcar — se ela trocou
+  // o domingo com alguém, encaixa a cliente do mesmo jeito.
+  if (deFolga(prof.id, data)) fechados.push({ i: ini, f: fim, nome: 'folga', tipo: 'folga' });
   const diaIni = new Date(data + 'T00:00:00'), diaFim = new Date(data + 'T23:59:59');
   for (const b of db.estado.bloqueios) {
     if (b.profissional_id && b.profissional_id !== prof.id) continue;
